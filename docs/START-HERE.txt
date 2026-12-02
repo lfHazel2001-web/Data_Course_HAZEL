@@ -1,0 +1,8 @@
+1. Extract this ZIP. Open index.html in your browser to preview.
+2. Your name, Leslie Hazel, is already set in index.html.
+3. To add a photo, put profile.jpg in assets/img and replace the profile-placeholder div with <div class="profile-img"><img src="assets/img/profile.jpg" alt="Portrait" class="img-fluid rounded-circle"></div>.
+4. Add resume.pdf in resume/ and change the resume link in index.html from resume/index.html to resume/resume.pdf; remove the coming-soon sentence.
+5. Knit your RMarkdown report as self-contained HTML and replace final-project/index.html with it. Remove the future-tense project description on the homepage when ready. Do not publish confidential or identifiable research data.
+6. Create a public repository named lfhazel2001-web.github.io. Upload the CONTENTS of this ZIP (index.html at repository root). In Settings > Pages select Deploy from a branch, main, / (root), Save.
+7. Visit https://lfhazel2001-web.github.io/ after deployment and test the links.
+Retain BootstrapMade attribution.
