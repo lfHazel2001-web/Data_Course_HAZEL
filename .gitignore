@@ -8,3 +8,15 @@ Exams/
 Student_Repos/
 Previous_Student_Repos/
 .Rproj.user
+
+# Confidential research files
+CTSIB_Extract.xlsx
+.RData
+.Rhistory
+.Rproj.user/
+.Ruserdata
+cleaned final project.R
+PBM_Balance_Final_Project.Rmd
+PBM_Balance_Final_Project.html
+Public_Summaries/
+*CogniTrack*
