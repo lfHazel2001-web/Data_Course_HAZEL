@@ -1,44 +1,205 @@
 ---
-output: 
-html_document:
-  number_sections=TRUE
-pagetitle: Assignment_9
+title: "Assignment 9: Graduate School Admissions"
+output:
+  html_document:
+    self_contained: true
+    toc: true
+    number_sections: true
 ---
 
-
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_chunk$set(echo = TRUE, fig.width = 8, fig.height = 5)
+library(tidyverse)
+library(MASS)
 ```
 
-# **Assignment 9**
+# Introduction
 
-In this assignment, you will use R (within R-Studio) to:
-  
-+ Load and clean a real data set
-+ Conduct exploratory analyses, including informative figures
-+ Build and test appropriate models
-+ Draw conclusions about your data
-+ Combine all of the above into a well-documented R-Markdown report and export (knit) it into an HTML file
+Graduate school admissions may depend on academic performance, standardized test scores, and the institution an applicant attended. My research question is whether GRE score, undergraduate GPA, and undergraduate institution rank predict graduate school admission. I hypothesize that applicants with higher GRE scores, higher GPAs, and higher-ranked undergraduate institutions will have higher probabilities of admission.
 
-**All file paths should be relative, starting from *your* Assignment_9 directory!!**
+# Data exploration
 
-**This means that you need to create a new R-Project named "Assignment_9.Rproj" in your Assignment_9 directory, and work from scripts within that.**
+The dataset comes from the course repository's `Data/GradSchool_Admissions.csv`. Admission is coded as 1 for admitted and 0 for not admitted. Institution rank is categorical, with rank 1 (or I) representing the top tier. I saved a copy of the course CSV alongside this report so the project can run using a relative path.
 
+```{r import}
+dat = read.csv("GradSchool_Admissions.csv")
+head(dat)
+str(dat)
+summary(dat)
+unique(dat$rank)
 
-## **For credit...**
+dat2 = dat %>%
+  drop_na(admit, gre, gpa, rank) %>%
+  mutate(rank = factor(rank),
+         admission = case_when(admit == 1 ~ "Admitted",
+                               admit == 0 ~ "Not Admitted"))
 
-1.  Push a completed version of your Rproj and R-markdown file (details at end of this assignment) to GitHub
-2.  Your score will also depend on your analyses and presentation of your final report
+dim(dat2)
+table(dat2$admission)
+mean(dat2$admit) * 100
+```
 
-____________
+After removing missing values, `r nrow(dat2)` applicants remain, and `r round(mean(dat2$admit)*100, 1)`% were admitted. Rank is treated as a factor so the model does not assume equally spaced effects between tiers.
 
-# Your tasks:
+```{r group-summary}
+dat2 %>%
+  group_by(admission) %>%
+  summarise(mean_GRE = mean(gre), mean_GPA = mean(gpa), applicants = n())
 
-+ Use the data set "/Data/GradSchool_Admissions.csv"
-+ You will explore and model the predictors of graduate school admission
-  - the "admit" column is coded as 1=success and 0=failure (that's binary, so model appropriately)
-  - the other columns are the GRE score, the GPA, and the rank of the undergraduate institution, where I is "top-tier."
-+ Document your data explorations, figures, and conclusions in a reproducible R-markdown report
-+ That means I want to see, in your html report, your process of model evaluation and selection. Here's an [example](https://gzahn.github.io/data-course/Repository/Assignments/Assignment_9/example.html){target="_blank"}
-+ Upload your **self-contained** R project, including knitted HTML report, to GitHub in *your* Assignment_9 directory
+rank_summary = dat2 %>%
+  group_by(rank) %>%
+  summarise(applicants = n(), admission_rate = round(mean(admit)*100, 2))
+rank_summary
+```
 
+## Exploratory figures
+
+Density plots compare the distributions of GRE and GPA between admitted and non-admitted applicants. Overlap between the groups would suggest that neither variable alone perfectly distinguishes admission outcomes.
+
+```{r gre-density}
+dat2 %>%
+  ggplot(aes(x = gre, color = admission)) +
+  geom_density() + theme_bw() +
+  labs(title = "GRE scores by admission outcome", x = "GRE score", y = "Density", color = "Outcome")
+```
+
+```{r gpa-density}
+dat2 %>%
+  ggplot(aes(x = gpa, color = admission)) +
+  geom_density() + theme_bw() +
+  labs(title = "GPA by admission outcome", x = "Undergraduate GPA", y = "Density", color = "Outcome")
+```
+
+```{r rank-plot}
+rank_summary %>%
+  ggplot(aes(x = rank, y = admission_rate, fill = rank)) +
+  geom_col() + geom_text(aes(label = admission_rate), vjust = -0.5) +
+  theme_bw() +
+  labs(title = "Admission rate by institution rank", x = "Institution rank", y = "Admission rate (%)", fill = "Rank")
+```
+
+The highest observed admission rate was `r max(rank_summary$admission_rate)`% at rank `r paste(rank_summary$rank[rank_summary$admission_rate == max(rank_summary$admission_rate)], collapse = ", ")`. These are unadjusted rates and do not account for GRE or GPA.
+
+```{r scatter, fig.height=6}
+dat2 %>%
+  ggplot(aes(x = gre, y = gpa, color = admission)) +
+  geom_point(alpha = 0.6) + facet_wrap(~rank) + theme_bw() +
+  labs(title = "GRE and GPA by institution rank", x = "GRE score", y = "GPA", color = "Outcome")
+```
+
+# Logistic regression and model evaluation
+
+Because admission is binary, I used generalized linear models with a binomial family (logistic regression). I compared single-predictor models, additive models, and interaction models. The intercept-only model provides a baseline. An interaction allows the relationship between one predictor and admission to depend on another predictor.
+
+```{r models}
+mod0 = glm(data = dat2, formula = admit ~ 1, family = "binomial")
+mod1 = glm(data = dat2, formula = admit ~ gre, family = "binomial")
+mod2 = glm(data = dat2, formula = admit ~ gpa, family = "binomial")
+mod3 = glm(data = dat2, formula = admit ~ rank, family = "binomial")
+mod4 = glm(data = dat2, formula = admit ~ gre + gpa, family = "binomial")
+mod5 = glm(data = dat2, formula = admit ~ gre + gpa + rank, family = "binomial")
+mod6 = glm(data = dat2, formula = admit ~ gre * gpa + rank, family = "binomial")
+mod7 = glm(data = dat2, formula = admit ~ gre * gpa * rank, family = "binomial")
+AIC(mod0, mod1, mod2, mod3, mod4, mod5, mod6, mod7)
+```
+
+I used AIC to compare models because it balances fit with complexity. Lower AIC is preferred. Following the class exercise, I also used `stepAIC()` to explore simpler versions of the full interaction model.
+
+```{r stepwise}
+step = stepAIC(mod7)
+formula(step)
+```
+
+```{r selection}
+comparison = AIC(mod0, mod1, mod2, mod3, mod4, mod5, mod6, mod7, step)
+comparison
+models = list(mod0, mod1, mod2, mod3, mod4, mod5, mod6, mod7, step)
+mod_best = models[[which.min(comparison$AIC)]]
+formula(mod_best)
+summary(mod_best)
+```
+
+The selected model is `r paste(deparse(formula(mod_best)), collapse = " ")`, with an AIC of `r round(AIC(mod_best), 2)`. It had the lowest AIC among the models compared. This does not guarantee that it is the best possible model or that it will predict new applicants accurately.
+
+# Model predictions
+
+I used `predict()` with `type = "response"` to obtain admission probabilities between 0 and 1, following the logistic regression example from class.
+
+```{r predictions}
+dat2$pred1 = predict(mod1, dat2, type = "response")
+dat2$pred2 = predict(mod2, dat2, type = "response")
+dat2$pred3 = predict(mod3, dat2, type = "response")
+dat2$pred4 = predict(mod4, dat2, type = "response")
+dat2$pred5 = predict(mod5, dat2, type = "response")
+dat2$pred6 = predict(mod6, dat2, type = "response")
+dat2$pred7 = predict(mod7, dat2, type = "response")
+dat2$pred_best = predict(mod_best, dat2, type = "response")
+```
+
+```{r compare-predictions, fig.height=7}
+dat2 %>%
+  pivot_longer(starts_with("pred")) %>%
+  ggplot(aes(x = gre, y = value, color = rank)) +
+  geom_point(alpha = 0.5) + facet_wrap(~name) + theme_bw() +
+  labs(title = "Comparison of model predictions", x = "GRE score", y = "Predicted admission probability", color = "Rank")
+```
+
+```{r best-gre}
+dat2 %>%
+  ggplot(aes(x = gre, y = pred_best, color = rank)) +
+  geom_point() + theme_bw() +
+  labs(title = "Selected model: GRE and admission probability", x = "GRE score", y = "Predicted admission probability", color = "Rank")
+```
+
+```{r best-gpa}
+dat2 %>%
+  ggplot(aes(x = gpa, y = pred_best, color = rank)) +
+  geom_point() + theme_bw() +
+  labs(title = "Selected model: GPA and admission probability", x = "GPA", y = "Predicted admission probability", color = "Rank")
+```
+
+These plots show fitted probabilities for the observed combinations of predictors, rather than isolated causal effects of GRE or GPA.
+
+# Prediction accuracy
+
+Following the penguin exercise from class, probabilities above 0.75 are classified as admitted, probabilities below 0.25 as not admitted, and all other probabilities as uncertain. I report uncertain predictions separately instead of treating them as confident mistakes.
+
+```{r accuracy}
+dat3 = dat2 %>%
+  mutate(outcome = case_when(pred_best > 0.75 ~ "Admitted",
+                             pred_best < 0.25 ~ "Not Admitted",
+                             TRUE ~ "Uncertain")) %>%
+  mutate(correct = case_when(admission == outcome ~ "Correct",
+                             outcome == "Uncertain" ~ "Uncertain",
+                             TRUE ~ "Incorrect"))
+
+dat3 %>% pluck("correct") %>% table()
+table(dat3$admission, dat3$outcome)
+
+correct_pct = mean(dat3$correct == "Correct") * 100
+incorrect_pct = mean(dat3$correct == "Incorrect") * 100
+uncertain_pct = mean(dat3$correct == "Uncertain") * 100
+
+dat3 %>%
+  summarise(correct = correct_pct, incorrect = incorrect_pct, uncertain = uncertain_pct)
+
+dat3 %>% filter(outcome != "Uncertain") %>%
+  summarise(accuracy = mean(correct == "Correct") * 100)
+```
+
+Of all applicants, `r round(correct_pct, 1)`% were correctly classified, `r round(incorrect_pct, 1)`% were incorrectly classified, and `r round(uncertain_pct, 1)`% were uncertain. These are in-sample results, not independent validation.
+
+# Conclusions
+
+```{r conclusion-values, include=FALSE}
+coefs = summary(mod_best)$coefficients
+sig = rownames(coefs)[!is.na(coefs[,4]) & coefs[,4] < 0.05 & rownames(coefs) != "(Intercept)"]
+```
+
+The analysis evaluated whether GRE, GPA, and undergraduate institution rank predict graduate school admission. The model selected by AIC was `r paste(deparse(formula(mod_best)), collapse = " ")`. Coefficient terms with individual Wald p-values below 0.05 were `r if(length(sig) == 0) "none" else paste(sig, collapse = ", ")`. These tests are exploratory because the model was selected using the same dataset. For factor terms, coefficients compare each tier with the reference tier; for interactions, individual coefficients must be interpreted in the context of the other terms.
+
+The observed admission rates by rank and the fitted model provide evidence about the original hypothesis, but associations should not be interpreted as causal. The model classified `r round(correct_pct, 1)`% of all applicants correctly under the class probability thresholds, while `r round(uncertain_pct, 1)`% remained uncertain. Admissions may also depend on research experience, recommendation letters, interviews, and other factors absent from this dataset. Future evaluation on independent applicants would help determine how well the model generalizes.
+
+# Data source
+
+[Course dataset: GradSchool_Admissions.csv](https://github.com/gzahn/Data_Course/blob/master/Data/GradSchool_Admissions.csv). Analysis methods adapted from class notes on logistic regression, model selection, and model predictions.
